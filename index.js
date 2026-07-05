@@ -1,26 +1,33 @@
 const express = require('express');
+const helmet = require('helmet');
+const rateLimit = require('express-rate-limit');
 const { createProxyMiddleware } = require('http-proxy-middleware');
 
 const app = express();
+
+app.set('trust proxy', 1);
+
+app.use(helmet({
+  contentSecurityPolicy: false,
+}));
+
+const limiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 300,
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+app.use(limiter);
 
 const proxy = createProxyMiddleware({
   changeOrigin: true,
   secure: true,
   logLevel: 'silent',
   router: function(req) {
-    const targetUrl = req.query.url;
-    if (targetUrl) {
-      const forwardedfor = req.headers['x-forwarded-for'];
-      const ipregex = /^(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$/;
-      if (!forwardedfor || !ipregex.test(forwardedfor)) {
-        res.end();
-        return;
-      }
-    }
     return 'https://xivi.zeusteam.dev';
   },
   onProxyReq: (proxyReq, req, res) => {
-    const clientip = req.headers['x-forwarded-for'] || req.connection.remoteAddress;
+    const clientip = req.ip || req.connection.remoteAddress;
     const proxyip = req.socket.localAddress;
     proxyReq.setHeader('X-Forwarded-For', clientip);
     proxyReq.setHeader('X-Proxy-Hostname', req.hostname);
@@ -28,7 +35,7 @@ const proxy = createProxyMiddleware({
     proxyReq.setHeader('X-Proxy-Contact', process.env.CONTACT || process.env.VERCEL_BRANCH_URL || process.env.VERCEL_URL || 'Contact information not available');
   },
   onError: (err, req, res) => {
-    console.error('Proxy error:', err);
+    console.error('Proxy error:', err.message);
     res.writeHead(500, {
       'Content-Type': 'text/plain'
     });
